@@ -1,0 +1,938 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>音楽プレーヤー</title>
+
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 15px;
+            background: #f4f6f8;
+            color: #222;
+        }
+
+        h2 {
+            margin-top: 0;
+        }
+
+        .panel {
+            background: white;
+            padding: 14px;
+            margin-bottom: 14px;
+            border-radius: 10px;
+        }
+
+        button, select, input {
+            font-size: 16px;
+            margin: 4px 2px;
+            padding: 8px;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        select {
+            max-width: 100%;
+        }
+
+        .wide {
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        #songList, #libraryList {
+            width: 100%;
+            min-height: 100px;
+        }
+
+        #status {
+            color: #176b32;
+            white-space: pre-wrap;
+        }
+
+        #currentSong {
+            font-weight: bold;
+            overflow-wrap: anywhere;
+        }
+
+        canvas {
+            width: 100%;
+            height: 130px;
+            background: #101820;
+            display: block;
+            border-radius: 6px;
+        }
+
+        input[type="range"] {
+            width: 100%;
+        }
+
+        .row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 5px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h2>音楽プレーヤー</h2>
+
+    <div class="panel">
+        <h3>プレイリスト管理</h3>
+
+        <select id="playlistSelect" class="wide"></select>
+
+        <div class="row">
+            <input id="playlistName" type="text"
+                   placeholder="プレイリスト名" style="flex:1; min-width:140px;">
+            <button id="createPlaylistBtn">新規作成</button>
+        </div>
+
+        <div class="row">
+            <button id="renamePlaylistBtn">名前変更</button>
+            <button id="deletePlaylistBtn">削除</button>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>音楽ファイル登録</h3>
+
+        <input id="fileInput" type="file"
+               accept="audio/*,.mp3,.m4a,.aac,.wav,.aiff"
+               multiple class="wide">
+
+        <p>登録した曲は現在のプレイリストに追加されます。</p>
+    </div>
+
+    <div class="panel">
+        <h3>現在のプレイリスト</h3>
+
+        <select id="songList" size="5" class="wide"></select>
+
+        <div class="row">
+            <button id="removeSongBtn">選択曲をプレイリストから削除</button>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>保存済み音楽ライブラリ</h3>
+
+        <select id="libraryList" size="5" class="wide"></select>
+
+        <button id="addLibrarySongBtn">選択曲をプレイリストに追加</button>
+    </div>
+
+    <div class="panel">
+        <h3>再生</h3>
+
+        <div id="currentSong">曲を選択してください</div>
+
+        <div class="row">
+            <button id="prevBtn">前の曲</button>
+            <button id="playBtn">再生</button>
+            <button id="pauseBtn">一時停止</button>
+            <button id="stopBtn">停止</button>
+            <button id="nextBtn">次の曲</button>
+        </div>
+
+        <audio id="audio" controls style="width:100%; margin-top:10px;"></audio>
+    </div>
+
+    <div class="panel">
+        <h3>再生位置</h3>
+        <input id="seekSlider" type="range" min="0" max="1000" value="0">
+        <div id="timeLabel">00:00 / 00:00</div>
+    </div>
+
+    <div class="panel">
+        <h3>テンポ</h3>
+        <input id="tempoSlider" type="range"
+               min="0.5" max="2" step="0.05" value="1">
+        <div id="tempoLabel">1.00 倍</div>
+    </div>
+
+    <div class="panel">
+        <h3>A-B リピート</h3>
+
+        <div class="row">
+            <button id="setABtn">A地点を設定</button>
+            <button id="setBBtn">B地点を設定</button>
+            <button id="repeatBtn">A-Bリピート OFF</button>
+            <button id="clearABtn">解除</button>
+        </div>
+
+        <div id="abLabel">A: 未設定 / B: 未設定</div>
+    </div>
+
+    <div class="panel">
+        <h3>波形表示</h3>
+        <canvas id="waveform" width="900" height="130"></canvas>
+        <p>波形をクリックすると、その位置から再生します。</p>
+    </div>
+
+    <div class="panel">
+        <div id="status">データベースを準備しています...</div>
+    </div>
+
+    <script>
+"use strict";
+
+const DB_NAME = "MusicPlayerWebDB";
+const DB_VERSION = 1;
+
+let db;
+let songs = [];
+let playlists = [];
+let currentSongId = null;
+let currentObjectUrl = null;
+
+let pointA = -1;
+let pointB = -1;
+let repeatEnabled = false;
+
+let audioContext = null;
+let waveformData = null;
+
+const audio = document.getElementById("audio");
+const songList = document.getElementById("songList");
+const libraryList = document.getElementById("libraryList");
+const playlistSelect = document.getElementById("playlistSelect");
+const canvas = document.getElementById("waveform");
+const ctx = canvas.getContext("2d");
+
+function newId() {
+            return Date.now().toString(36) + "-" +
+                Math.random().toString(36).slice(2);
+}
+
+function setStatus(message) {
+            document.getElementById("status").textContent = message;
+}
+
+function requestResult(request) {
+            return new Promise((resolve, reject) => {
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+}
+
+function openDatabase() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+                request.onupgradeneeded = () => {
+                    const database = request.result;
+
+                    if (!database.objectStoreNames.contains("songs")) {
+                        database.createObjectStore("songs", { keyPath: "id" });
+                    }
+
+                    if (!database.objectStoreNames.contains("playlists")) {
+                        database.createObjectStore("playlists", { keyPath: "id" });
+                    }
+                };
+
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+}
+
+function getAll(storeName) {
+            return requestResult(
+                db.transaction(storeName, "readonly")
+                  .objectStore(storeName).getAll()
+            );
+}
+
+function putRecord(storeName, record) {
+            return requestResult(
+                db.transaction(storeName, "readwrite")
+                  .objectStore(storeName).put(record)
+            );
+}
+
+function deleteRecord(storeName, id) {
+            return requestResult(
+                db.transaction(storeName, "readwrite")
+                  .objectStore(storeName).delete(id)
+            );
+}
+
+function readFileAsBlob(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+
+                reader.onload = () => {
+                    resolve(new Blob([reader.result], {
+                        type: file.type || "application/octet-stream"
+                    }));
+                };
+
+                reader.onerror = () => reject(reader.error);
+                reader.readAsArrayBuffer(file);
+            });
+}
+
+function readBlobAsArrayBuffer(blob) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => reject(reader.error);
+                reader.readAsArrayBuffer(blob);
+            });
+}
+
+function getCurrentPlaylist() {
+            return playlists.find(p => p.id === playlistSelect.value);
+}
+
+function getCurrentSong() {
+            return songs.find(s => s.id === currentSongId);
+}
+
+function getPlaylistSongs() {
+            const playlist = getCurrentPlaylist();
+            if (!playlist) return [];
+
+            return playlist.songIds
+                .map(id => songs.find(song => song.id === id))
+                .filter(Boolean);
+}
+
+function renderPlaylists() {
+            playlistSelect.innerHTML = "";
+
+            playlists.forEach(playlist => {
+                const option = document.createElement("option");
+                option.value = playlist.id;
+                option.textContent = playlist.name;
+                playlistSelect.appendChild(option);
+            });
+
+            if (playlists.length > 0 &&
+                !playlists.some(p => p.id === playlistSelect.value)) {
+                playlistSelect.value = playlists[0].id;
+            }
+}
+
+function renderSongs() {
+            const list = getPlaylistSongs();
+
+            songList.innerHTML = "";
+
+            list.forEach(song => {
+                const option = document.createElement("option");
+                option.value = song.id;
+                option.textContent = song.name;
+                songList.appendChild(option);
+            });
+
+            if (currentSongId && list.some(s => s.id === currentSongId)) {
+                songList.value = currentSongId;
+            }
+}
+
+function renderLibrary() {
+            libraryList.innerHTML = "";
+
+            songs.forEach(song => {
+                const option = document.createElement("option");
+                option.value = song.id;
+                option.textContent = song.name;
+                libraryList.appendChild(option);
+            });
+}
+
+async function refreshData() {
+            songs = await getAll("songs");
+            playlists = await getAll("playlists");
+
+            renderPlaylists();
+            renderSongs();
+            renderLibrary();
+}
+
+async function initialize() {
+            try {
+                if (!("indexedDB" in window)) {
+                    throw new Error("このブラウザーは保存機能に対応していません。");
+                }
+
+                db = await openDatabase();
+
+                songs = await getAll("songs");
+                playlists = await getAll("playlists");
+
+                if (playlists.length === 0) {
+                    const practice = {
+                        id: newId(),
+                        name: "練習用",
+                        songIds: [],
+                        createdAt: Date.now()
+                    };
+
+                    const production = {
+                        id: newId(),
+                        name: "本番用",
+                        songIds: [],
+                        createdAt: Date.now()
+                    };
+
+                    await putRecord("playlists", practice);
+                    await putRecord("playlists", production);
+                }
+
+                await refreshData();
+
+                setStatus("保存機能の準備ができました。");
+            } catch (error) {
+                console.error(error);
+                setStatus("初期化エラー: " + error.message);
+            }
+}
+
+function getAudioContext() {
+            if (!audioContext) {
+                const AudioContextClass =
+                    window.AudioContext || window.webkitAudioContext;
+
+                if (AudioContextClass) {
+                    audioContext = new AudioContextClass();
+                }
+            }
+
+            return audioContext;
+}
+
+function formatTime(seconds) {
+            if (!Number.isFinite(seconds)) return "00:00";
+
+            const min = Math.floor(seconds / 60);
+            const sec = Math.floor(seconds % 60);
+
+            return String(min).padStart(2, "0") + ":" +
+                String(sec).padStart(2, "0");
+}
+
+function resetAB() {
+            pointA = -1;
+            pointB = -1;
+            repeatEnabled = false;
+
+            document.getElementById("repeatBtn").textContent =
+                "A-Bリピート OFF";
+
+            updateABLabel();
+}
+
+function updateABLabel() {
+            document.getElementById("abLabel").textContent =
+                "A: " + (pointA >= 0 ? formatTime(pointA) : "未設定") +
+                " / B: " + (pointB >= 0 ? formatTime(pointB) : "未設定");
+}
+
+function drawWaveform() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = "#101820";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (waveformData) {
+                const middle = canvas.height / 2;
+                const width = canvas.width;
+                const step = Math.max(1, Math.floor(width / waveformData.length));
+
+                ctx.fillStyle = "#36a8ed";
+
+                for (let i = 0; i < waveformData.length; i++) {
+                    const barHeight = waveformData[i] * middle;
+                    ctx.fillRect(
+                        i * step,
+                        middle - barHeight,
+                        Math.max(1, step - 1),
+                        barHeight * 2
+                    );
+                }
+            }
+
+            const duration = audio.duration;
+
+            if (Number.isFinite(duration) && duration > 0) {
+                if (pointA >= 0) {
+                    const x = pointA / duration * canvas.width;
+                    ctx.fillStyle = "#36d46a";
+                    ctx.fillRect(x, 0, 3, canvas.height);
+                }
+
+                if (pointB >= 0) {
+                    const x = pointB / duration * canvas.width;
+                    ctx.fillStyle = "#f2ce36";
+                    ctx.fillRect(x, 0, 3, canvas.height);
+                }
+
+                const currentX = audio.currentTime / duration * canvas.width;
+
+                ctx.fillStyle = "#ff4545";
+                ctx.fillRect(currentX, 0, 2, canvas.height);
+            }
+}
+
+async function createWaveform(blob) {
+            waveformData = null;
+            drawWaveform();
+
+            const context = getAudioContext();
+
+            if (!context) return;
+
+            try {
+                if (context.state === "suspended") {
+                    await context.resume();
+                }
+
+                const buffer = await readBlobAsArrayBuffer(blob);
+
+                const decoded = await new Promise((resolve, reject) => {
+                    context.decodeAudioData(
+                        buffer,
+                        resolve,
+                        reject
+                    );
+                });
+
+                const channel = decoded.getChannelData(0);
+                const samples = 600;
+                const blockSize = Math.floor(channel.length / samples);
+                const result = [];
+
+                for (let i = 0; i < samples; i++) {
+                    let max = 0;
+                    const start = i * blockSize;
+                    const end = Math.min(start + blockSize, channel.length);
+
+                    for (let j = start; j < end; j++) {
+                        const value = Math.abs(channel[j]);
+                        if (value > max) max = value;
+                    }
+
+                    result.push(max);
+                }
+
+                waveformData = result;
+                drawWaveform();
+
+            } catch (error) {
+                console.error("波形作成エラー:", error);
+                setStatus("波形を作成できませんでした。再生はお試しください。");
+            }
+}
+
+function loadSong(song) {
+            if (!song) return;
+
+            if (currentObjectUrl) {
+                URL.revokeObjectURL(currentObjectUrl);
+            }
+
+            currentSongId = song.id;
+
+            currentObjectUrl = URL.createObjectURL(song.blob);
+            audio.src = currentObjectUrl;
+            audio.load();
+
+            document.getElementById("currentSong").textContent =
+                "選択中: " + song.name;
+
+            resetAB();
+            waveformData = null;
+            drawWaveform();
+
+            createWaveform(song.blob);
+
+            renderSongs();
+}
+
+async function addFiles(files) {
+            const playlist = getCurrentPlaylist();
+
+            if (!playlist) {
+                alert("プレイリストを選択してください。");
+                return;
+            }
+
+            let added = 0;
+
+            try {
+                for (const file of files) {
+                    if (!file.type.startsWith("audio/") &&
+                        !/\.(mp3|m4a|aac|wav|aiff)$/i.test(file.name)) {
+                        continue;
+                    }
+
+                    setStatus("登録中: " + file.name);
+
+                    const blob = await readFileAsBlob(file);
+
+                    const song = {
+                        id: newId(),
+                        name: file.name,
+                        type: file.type,
+                        blob: blob,
+                        createdAt: Date.now()
+                    };
+
+                    await putRecord("songs", song);
+
+                    songs.push(song);
+                    playlist.songIds.push(song.id);
+
+                    added++;
+                }
+
+                await putRecord("playlists", playlist);
+
+                renderSongs();
+                renderLibrary();
+
+                setStatus(added + "曲を保存しました。");
+
+            } catch (error) {
+                console.error(error);
+                setStatus("登録エラー: " + error.message);
+                alert("音楽ファイルの保存に失敗しました。");
+            }
+
+            document.getElementById("fileInput").value = "";
+}
+
+async function createPlaylist() {
+            const name = document.getElementById("playlistName").value.trim();
+
+            if (!name) {
+                alert("プレイリスト名を入力してください。");
+                return;
+            }
+
+            const playlist = {
+                id: newId(),
+                name: name,
+                songIds: [],
+                createdAt: Date.now()
+            };
+
+            await putRecord("playlists", playlist);
+
+            await refreshData();
+            playlistSelect.value = playlist.id;
+
+            renderSongs();
+
+            document.getElementById("playlistName").value = "";
+            setStatus("プレイリストを作成しました。");
+}
+
+async function renamePlaylist() {
+            const playlist = getCurrentPlaylist();
+            const name = document.getElementById("playlistName").value.trim();
+
+            if (!playlist || !name) {
+                alert("新しい名前を入力してください。");
+                return;
+            }
+
+            playlist.name = name;
+
+            await putRecord("playlists", playlist);
+            await refreshData();
+
+            playlistSelect.value = playlist.id;
+
+            document.getElementById("playlistName").value = "";
+            setStatus("プレイリスト名を変更しました。");
+}
+
+async function deletePlaylist() {
+            const playlist = getCurrentPlaylist();
+
+            if (!playlist) return;
+
+            if (playlists.length <= 1) {
+                alert("最後のプレイリストは削除できません。");
+                return;
+            }
+
+            if (!confirm("「" + playlist.name + "」を削除しますか？")) {
+                return;
+            }
+
+            await deleteRecord("playlists", playlist.id);
+
+            await refreshData();
+
+            setStatus("プレイリストを削除しました。曲ファイルは残っています。");
+}
+
+async function addLibrarySong() {
+            const playlist = getCurrentPlaylist();
+            const songId = libraryList.value;
+
+            if (!playlist || !songId) {
+                alert("追加する曲を選択してください。");
+                return;
+            }
+
+            if (playlist.songIds.includes(songId)) {
+                alert("この曲はすでに登録されています。");
+                return;
+            }
+
+            playlist.songIds.push(songId);
+
+            await putRecord("playlists", playlist);
+
+            renderSongs();
+
+            setStatus("曲をプレイリストに追加しました。");
+}
+
+async function removePlaylistSong() {
+            const playlist = getCurrentPlaylist();
+            const songId = songList.value;
+
+            if (!playlist || !songId) {
+                alert("削除する曲を選択してください。");
+                return;
+            }
+
+            if (!confirm("この曲をプレイリストから削除しますか？")) {
+                return;
+            }
+
+            playlist.songIds = playlist.songIds.filter(id => id !== songId);
+
+            await putRecord("playlists", playlist);
+
+            if (currentSongId === songId) {
+                audio.pause();
+                audio.removeAttribute("src");
+                audio.load();
+
+                if (currentObjectUrl) {
+                    URL.revokeObjectURL(currentObjectUrl);
+                    currentObjectUrl = null;
+                }
+
+                currentSongId = null;
+                waveformData = null;
+
+                document.getElementById("currentSong").textContent =
+                    "曲を選択してください";
+
+                drawWaveform();
+            }
+
+            renderSongs();
+
+            setStatus("プレイリストから曲を削除しました。音楽ファイルは残っています。");
+}
+
+function playSong() {
+            let song = getCurrentSong();
+
+            if (!song) {
+                const list = getPlaylistSongs();
+                song = list[0];
+
+                if (!song) {
+                    alert("再生する曲がありません。");
+                    return;
+                }
+
+                loadSong(song);
+            }
+
+            const context = getAudioContext();
+
+            if (context && context.state === "suspended") {
+                context.resume();
+            }
+
+            audio.play().catch(error => {
+                console.error(error);
+                setStatus("再生できませんでした。もう一度再生ボタンを押してください。");
+            });
+}
+
+function playAdjacent(direction) {
+            const list = getPlaylistSongs();
+
+            if (list.length === 0) return;
+
+            let index = list.findIndex(s => s.id === currentSongId);
+
+            if (index < 0) index = 0;
+            else index = (index + direction + list.length) % list.length;
+
+            loadSong(list[index]);
+            playSong();
+}
+
+document.getElementById("fileInput").addEventListener("change", event => {
+            addFiles(Array.from(event.target.files));
+});
+
+document.getElementById("createPlaylistBtn").addEventListener("click", createPlaylist);
+document.getElementById("renamePlaylistBtn").addEventListener("click", renamePlaylist);
+document.getElementById("deletePlaylistBtn").addEventListener("click", deletePlaylist);
+document.getElementById("addLibrarySongBtn").addEventListener("click", addLibrarySong);
+document.getElementById("removeSongBtn").addEventListener("click", removePlaylistSong);
+
+playlistSelect.addEventListener("change", () => {
+            renderSongs();
+            setStatus("プレイリストを切り替えました。");
+});
+
+songList.addEventListener("change", () => {
+            const song = songs.find(s => s.id === songList.value);
+            if (song) loadSong(song);
+});
+
+document.getElementById("playBtn").addEventListener("click", playSong);
+
+document.getElementById("pauseBtn").addEventListener("click", () => {
+            audio.pause();
+});
+
+document.getElementById("stopBtn").addEventListener("click", () => {
+            audio.pause();
+            audio.currentTime = 0;
+});
+
+document.getElementById("prevBtn").addEventListener("click", () => {
+            playAdjacent(-1);
+});
+
+document.getElementById("nextBtn").addEventListener("click", () => {
+            playAdjacent(1);
+});
+
+document.getElementById("tempoSlider").addEventListener("input", event => {
+            const rate = Number(event.target.value);
+
+            audio.playbackRate = rate;
+
+            document.getElementById("tempoLabel").textContent =
+                rate.toFixed(2) + " 倍";
+});
+
+document.getElementById("seekSlider").addEventListener("input", event => {
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                audio.currentTime =
+                    Number(event.target.value) / 1000 * audio.duration;
+            }
+});
+
+document.getElementById("setABtn").addEventListener("click", () => {
+            if (!Number.isFinite(audio.duration)) return;
+
+            pointA = audio.currentTime;
+
+            if (pointB >= 0 && pointB <= pointA) {
+                pointB = -1;
+            }
+
+            updateABLabel();
+            drawWaveform();
+});
+
+document.getElementById("setBBtn").addEventListener("click", () => {
+            if (!Number.isFinite(audio.duration)) return;
+
+            if (pointA < 0) {
+                alert("先にA地点を設定してください。");
+                return;
+            }
+
+            if (audio.currentTime <= pointA) {
+                alert("B地点はA地点より後に設定してください。");
+                return;
+            }
+
+            pointB = audio.currentTime;
+
+            updateABLabel();
+            drawWaveform();
+});
+
+document.getElementById("repeatBtn").addEventListener("click", () => {
+            if (pointA < 0 || pointB < 0) {
+                alert("A地点とB地点を設定してください。");
+                return;
+            }
+
+            repeatEnabled = !repeatEnabled;
+
+            document.getElementById("repeatBtn").textContent =
+                repeatEnabled ? "A-Bリピート ON" : "A-Bリピート OFF";
+});
+
+document.getElementById("clearABtn").addEventListener("click", () => {
+            resetAB();
+            drawWaveform();
+});
+
+audio.addEventListener("timeupdate", () => {
+            if (repeatEnabled && pointA >= 0 && pointB > pointA &&
+                audio.currentTime >= pointB) {
+                audio.currentTime = pointA;
+            }
+
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                document.getElementById("seekSlider").value =
+                    audio.currentTime / audio.duration * 1000;
+            }
+
+            document.getElementById("timeLabel").textContent =
+                formatTime(audio.currentTime) + " / " +
+                formatTime(audio.duration);
+
+            drawWaveform();
+});
+
+audio.addEventListener("loadedmetadata", () => {
+            document.getElementById("timeLabel").textContent =
+                formatTime(audio.currentTime) + " / " +
+                formatTime(audio.duration);
+
+            drawWaveform();
+});
+
+audio.addEventListener("ended", () => {
+            // 自動次曲再生はブラウザーの制限で動作しない場合があります。
+            playAdjacent(1);
+});
+
+canvas.addEventListener("click", event => {
+            if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const ratio = (event.clientX - rect.left) / rect.width;
+
+            audio.currentTime = Math.max(0, Math.min(1, ratio)) * audio.duration;
+});
+
+window.addEventListener("resize", drawWaveform);
+
+initialize();
+    </script>
+
+</body>
+</html>

@@ -7,75 +7,178 @@
     <title>音楽プレーヤー</title>
 
     <style>
+        * {
+            box-sizing: border-box;
+        }
+
         body {
             font-family: sans-serif;
-            margin: 15px;
-            background: #f4f6f8;
+            margin: 10px;
+            background: #f1f3f6;
             color: #222;
         }
 
         h2 {
-            margin-top: 0;
+            text-align: center;
+            margin: 5px 0 12px;
         }
 
         .panel {
             background: white;
-            padding: 14px;
-            margin-bottom: 14px;
+            padding: 12px;
+            margin-bottom: 10px;
             border-radius: 10px;
         }
 
+        h3 {
+            margin: 0 0 9px;
+            font-size: 17px;
+        }
+
         button, select, input {
-            font-size: 16px;
-            margin: 4px 2px;
-            padding: 8px;
+            font-size: 15px;
         }
 
         button {
+            padding: 10px 8px;
+            border: 1px solid #aaa;
+            border-radius: 7px;
+            background: #f5f5f5;
             cursor: pointer;
         }
 
-        select {
-            max-width: 100%;
-        }
+            button:active {
+                background: #dce9f8;
+            }
 
-        .wide {
-            width: 100%;
-            box-sizing: border-box;
-        }
+            button:disabled {
+                opacity: 0.4;
+            }
 
-        #songList, #libraryList {
-            width: 100%;
-            min-height: 100px;
-        }
-
-        #status {
-            color: #176b32;
-            white-space: pre-wrap;
-        }
-
-        #currentSong {
-            font-weight: bold;
-            overflow-wrap: anywhere;
-        }
-
-        canvas {
-            width: 100%;
-            height: 130px;
-            background: #101820;
-            display: block;
+        select, input[type="text"] {
+            padding: 9px;
+            border: 1px solid #aaa;
             border-radius: 6px;
         }
 
-        input[type="range"] {
+        .wide {
             width: 100%;
         }
 
         .row {
             display: flex;
+            gap: 6px;
             flex-wrap: wrap;
             align-items: center;
+        }
+
+            .row > button {
+                flex: 1;
+            }
+
+        #playlistSelect {
+            width: 100%;
+            margin-bottom: 8px;
+        }
+
+        #songButtons {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 7px;
+            max-height: 250px;
+            overflow-y: auto;
+        }
+
+        .song-button {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            text-align: left;
+            background: #edf2f8;
+        }
+
+            .song-button.selected {
+                background: #2166b1;
+                color: white;
+                border-color: #174b83;
+            }
+
+        #currentSong {
+            font-weight: bold;
+            font-size: 17px;
+            text-align: center;
+            overflow-wrap: anywhere;
+            margin-bottom: 9px;
+        }
+
+        .play-buttons button {
+            font-size: 14px;
+            padding: 12px 4px;
+        }
+
+        .play-buttons {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
             gap: 5px;
+        }
+
+        #tempoSlider, #seekSlider {
+            width: 100%;
+        }
+
+        .value-label {
+            text-align: center;
+            font-weight: bold;
+            margin-top: 3px;
+        }
+
+        .ab-buttons {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 5px;
+        }
+
+            .ab-buttons button {
+                padding: 10px 3px;
+                font-size: 13px;
+            }
+
+        #abLabel {
+            text-align: center;
+            margin-top: 8px;
+            font-size: 14px;
+        }
+
+        canvas {
+            width: 100%;
+            height: 110px;
+            display: block;
+            background: #101820;
+            border-radius: 6px;
+        }
+
+        #timeLabel {
+            text-align: center;
+            font-size: 13px;
+        }
+
+        .small-button {
+            font-size: 13px;
+            padding: 7px;
+        }
+
+        #status {
+            font-size: 13px;
+            color: #176b32;
+            white-space: pre-wrap;
+        }
+
+        @media (min-width: 700px) {
+            body {
+                max-width: 750px;
+                margin: 15px auto;
+            }
         }
     </style>
 </head>
@@ -84,101 +187,104 @@
 
     <h2>音楽プレーヤー</h2>
 
+    <!-- プレイリスト -->
     <div class="panel">
-        <h3>プレイリスト管理</h3>
+        <h3>プレイリスト</h3>
 
-        <select id="playlistSelect" class="wide"></select>
+        <select id="playlistSelect"></select>
 
         <div class="row">
             <input id="playlistName" type="text"
-                   placeholder="プレイリスト名" style="flex:1; min-width:140px;">
-            <button id="createPlaylistBtn">新規作成</button>
-        </div>
-
-        <div class="row">
-            <button id="renamePlaylistBtn">名前変更</button>
-            <button id="deletePlaylistBtn">削除</button>
+                   placeholder="プレイリスト名"
+                   style="flex:1; min-width:100px;">
+            <button id="createPlaylistBtn" class="small-button">新規作成</button>
+            <button id="renamePlaylistBtn" class="small-button">名前変更</button>
+            <button id="deletePlaylistBtn" class="small-button">削除</button>
         </div>
     </div>
 
+    <!-- 曲ボタン -->
     <div class="panel">
-        <h3>音楽ファイル登録</h3>
-
-        <input id="fileInput" type="file"
-               accept="audio/*,.mp3,.m4a,.aac,.wav,.aiff"
-               multiple class="wide">
-
-        <p>登録した曲は現在のプレイリストに追加されます。</p>
+        <h3>曲を選択</h3>
+        <div id="songButtons"></div>
     </div>
 
+    <!-- 再生 -->
     <div class="panel">
-        <h3>現在のプレイリスト</h3>
-
-        <select id="songList" size="5" class="wide"></select>
-
-        <div class="row">
-            <button id="removeSongBtn">選択曲をプレイリストから削除</button>
-        </div>
-    </div>
-
-    <div class="panel">
-        <h3>保存済み音楽ライブラリ</h3>
-
-        <select id="libraryList" size="5" class="wide"></select>
-
-        <button id="addLibrarySongBtn">選択曲をプレイリストに追加</button>
-    </div>
-
-    <div class="panel">
-        <h3>再生</h3>
-
         <div id="currentSong">曲を選択してください</div>
 
-        <div class="row">
-            <button id="prevBtn">前の曲</button>
+        <div class="play-buttons">
+            <button id="prevBtn">前曲</button>
             <button id="playBtn">再生</button>
             <button id="pauseBtn">一時停止</button>
             <button id="stopBtn">停止</button>
-            <button id="nextBtn">次の曲</button>
+            <button id="nextBtn">次曲</button>
         </div>
 
-        <audio id="audio" controls style="width:100%; margin-top:10px;"></audio>
+        <audio id="audio" controls style="width:100%; margin-top:9px;"></audio>
     </div>
 
+    <!-- テンポ -->
     <div class="panel">
-        <h3>再生位置</h3>
-        <input id="seekSlider" type="range" min="0" max="1000" value="0">
-        <div id="timeLabel">00:00 / 00:00</div>
-    </div>
-
-    <div class="panel">
-        <h3>テンポ</h3>
+        <h3>テンポ変更</h3>
         <input id="tempoSlider" type="range"
                min="0.5" max="2" step="0.05" value="1">
-        <div id="tempoLabel">1.00 倍</div>
+        <div id="tempoLabel" class="value-label">1.00 倍</div>
     </div>
 
+    <!-- A-B -->
     <div class="panel">
         <h3>A-B リピート</h3>
 
-        <div class="row">
-            <button id="setABtn">A地点を設定</button>
-            <button id="setBBtn">B地点を設定</button>
-            <button id="repeatBtn">A-Bリピート OFF</button>
+        <div class="ab-buttons">
+            <button id="setABtn">A地点</button>
+            <button id="setBBtn">B地点</button>
+            <button id="repeatBtn">リピート OFF</button>
             <button id="clearABtn">解除</button>
         </div>
 
         <div id="abLabel">A: 未設定 / B: 未設定</div>
     </div>
 
+    <!-- 波形 -->
     <div class="panel">
-        <h3>波形表示</h3>
-        <canvas id="waveform" width="900" height="130"></canvas>
-        <p>波形をクリックすると、その位置から再生します。</p>
+        <h3>波形・再生位置</h3>
+        <canvas id="waveform" width="900" height="110"></canvas>
+
+        <input id="seekSlider" type="range"
+               min="0" max="1000" value="0">
+
+        <div id="timeLabel">00:00 / 00:00</div>
+    </div>
+
+    <!-- 音楽ファイル登録 -->
+    <div class="panel">
+        <h3>音楽ファイル登録</h3>
+        <input id="fileInput" type="file"
+               accept="audio/*,.mp3,.m4a,.aac,.wav,.aiff"
+               multiple class="wide">
+        <p style="font-size:13px;">
+            登録した曲は現在のプレイリストに追加されます。
+        </p>
+    </div>
+
+    <!-- ライブラリ -->
+    <div class="panel">
+        <h3>保存済み音楽ライブラリ</h3>
+
+        <select id="libraryList" size="4" class="wide"></select>
+
+        <div class="row">
+            <button id="addLibrarySongBtn">選択曲を追加</button>
+            <button id="removeSongBtn">選択曲を削除</button>
+        </div>
+        <p style="font-size:12px;">
+            「選択曲を削除」は、現在のプレイリストからのみ削除します。
+        </p>
     </div>
 
     <div class="panel">
-        <div id="status">データベースを準備しています...</div>
+        <div id="status">準備しています...</div>
     </div>
 
     <script>
@@ -201,9 +307,9 @@ let audioContext = null;
 let waveformData = null;
 
 const audio = document.getElementById("audio");
-const songList = document.getElementById("songList");
-const libraryList = document.getElementById("libraryList");
+const songButtons = document.getElementById("songButtons");
 const playlistSelect = document.getElementById("playlistSelect");
+const libraryList = document.getElementById("libraryList");
 const canvas = document.getElementById("waveform");
 const ctx = canvas.getContext("2d");
 
@@ -308,6 +414,8 @@ function getPlaylistSongs() {
 }
 
 function renderPlaylists() {
+            const oldValue = playlistSelect.value;
+
             playlistSelect.innerHTML = "";
 
             playlists.forEach(playlist => {
@@ -317,8 +425,9 @@ function renderPlaylists() {
                 playlistSelect.appendChild(option);
             });
 
-            if (playlists.length > 0 &&
-                !playlists.some(p => p.id === playlistSelect.value)) {
+            if (playlists.some(p => p.id === oldValue)) {
+                playlistSelect.value = oldValue;
+            } else if (playlists.length > 0) {
                 playlistSelect.value = playlists[0].id;
             }
 }
@@ -326,17 +435,27 @@ function renderPlaylists() {
 function renderSongs() {
             const list = getPlaylistSongs();
 
-            songList.innerHTML = "";
+            songButtons.innerHTML = "";
 
             list.forEach(song => {
-                const option = document.createElement("option");
-                option.value = song.id;
-                option.textContent = song.name;
-                songList.appendChild(option);
+                const button = document.createElement("button");
+
+                button.className = "song-button";
+                button.textContent = song.name;
+
+                if (song.id === currentSongId) {
+                    button.classList.add("selected");
+                }
+
+                button.addEventListener("click", () => {
+                    loadSong(song);
+                });
+
+                songButtons.appendChild(button);
             });
 
-            if (currentSongId && list.some(s => s.id === currentSongId)) {
-                songList.value = currentSongId;
+            if (list.length === 0) {
+                songButtons.textContent = "曲が登録されていません。";
             }
 }
 
@@ -362,37 +481,31 @@ async function refreshData() {
 
 async function initialize() {
             try {
-                if (!("indexedDB" in window)) {
-                    throw new Error("このブラウザーは保存機能に対応していません。");
-                }
-
                 db = await openDatabase();
 
                 songs = await getAll("songs");
                 playlists = await getAll("playlists");
 
                 if (playlists.length === 0) {
-                    const practice = {
+                    await putRecord("playlists", {
                         id: newId(),
                         name: "練習用",
                         songIds: [],
                         createdAt: Date.now()
-                    };
+                    });
 
-                    const production = {
+                    await putRecord("playlists", {
                         id: newId(),
                         name: "本番用",
                         songIds: [],
                         createdAt: Date.now()
-                    };
-
-                    await putRecord("playlists", practice);
-                    await putRecord("playlists", production);
+                    });
                 }
 
                 await refreshData();
 
-                setStatus("保存機能の準備ができました。");
+                setStatus("準備完了。プレイリストを選択してください。");
+
             } catch (error) {
                 console.error(error);
                 setStatus("初期化エラー: " + error.message);
@@ -428,7 +541,7 @@ function resetAB() {
             repeatEnabled = false;
 
             document.getElementById("repeatBtn").textContent =
-                "A-Bリピート OFF";
+                "リピート OFF";
 
             updateABLabel();
 }
@@ -447,41 +560,46 @@ function drawWaveform() {
 
             if (waveformData) {
                 const middle = canvas.height / 2;
-                const width = canvas.width;
-                const step = Math.max(1, Math.floor(width / waveformData.length));
+                const step = Math.max(1, Math.floor(
+                    canvas.width / waveformData.length
+                ));
 
                 ctx.fillStyle = "#36a8ed";
 
                 for (let i = 0; i < waveformData.length; i++) {
-                    const barHeight = waveformData[i] * middle;
+                    const height = waveformData[i] * middle;
+
                     ctx.fillRect(
                         i * step,
-                        middle - barHeight,
+                        middle - height,
                         Math.max(1, step - 1),
-                        barHeight * 2
+                        height * 2
                     );
                 }
             }
 
-            const duration = audio.duration;
-
-            if (Number.isFinite(duration) && duration > 0) {
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
                 if (pointA >= 0) {
-                    const x = pointA / duration * canvas.width;
                     ctx.fillStyle = "#36d46a";
-                    ctx.fillRect(x, 0, 3, canvas.height);
+                    ctx.fillRect(
+                        pointA / audio.duration * canvas.width,
+                        0, 3, canvas.height
+                    );
                 }
 
                 if (pointB >= 0) {
-                    const x = pointB / duration * canvas.width;
                     ctx.fillStyle = "#f2ce36";
-                    ctx.fillRect(x, 0, 3, canvas.height);
+                    ctx.fillRect(
+                        pointB / audio.duration * canvas.width,
+                        0, 3, canvas.height
+                    );
                 }
 
-                const currentX = audio.currentTime / duration * canvas.width;
-
                 ctx.fillStyle = "#ff4545";
-                ctx.fillRect(currentX, 0, 2, canvas.height);
+                ctx.fillRect(
+                    audio.currentTime / audio.duration * canvas.width,
+                    0, 2, canvas.height
+                );
             }
 }
 
@@ -490,7 +608,6 @@ async function createWaveform(blob) {
             drawWaveform();
 
             const context = getAudioContext();
-
             if (!context) return;
 
             try {
@@ -501,16 +618,12 @@ async function createWaveform(blob) {
                 const buffer = await readBlobAsArrayBuffer(blob);
 
                 const decoded = await new Promise((resolve, reject) => {
-                    context.decodeAudioData(
-                        buffer,
-                        resolve,
-                        reject
-                    );
+                    context.decodeAudioData(buffer, resolve, reject);
                 });
 
                 const channel = decoded.getChannelData(0);
                 const samples = 600;
-                const blockSize = Math.floor(channel.length / samples);
+                const blockSize = Math.max(1, Math.floor(channel.length / samples));
                 const result = [];
 
                 for (let i = 0; i < samples; i++) {
@@ -519,8 +632,7 @@ async function createWaveform(blob) {
                     const end = Math.min(start + blockSize, channel.length);
 
                     for (let j = start; j < end; j++) {
-                        const value = Math.abs(channel[j]);
-                        if (value > max) max = value;
+                        max = Math.max(max, Math.abs(channel[j]));
                     }
 
                     result.push(max);
@@ -538,26 +650,26 @@ async function createWaveform(blob) {
 function loadSong(song) {
             if (!song) return;
 
+            audio.pause();
+
             if (currentObjectUrl) {
                 URL.revokeObjectURL(currentObjectUrl);
             }
 
             currentSongId = song.id;
-
             currentObjectUrl = URL.createObjectURL(song.blob);
+
             audio.src = currentObjectUrl;
             audio.load();
 
-            document.getElementById("currentSong").textContent =
-                "選択中: " + song.name;
+            document.getElementById("currentSong").textContent = song.name;
 
             resetAB();
             waveformData = null;
             drawWaveform();
 
-            createWaveform(song.blob);
-
             renderSongs();
+            createWaveform(song.blob);
 }
 
 async function addFiles(files) {
@@ -593,7 +705,6 @@ async function addFiles(files) {
 
                     songs.push(song);
                     playlist.songIds.push(song.id);
-
                     added++;
                 }
 
@@ -629,10 +740,9 @@ async function createPlaylist() {
             };
 
             await putRecord("playlists", playlist);
-
             await refreshData();
-            playlistSelect.value = playlist.id;
 
+            playlistSelect.value = playlist.id;
             renderSongs();
 
             document.getElementById("playlistName").value = "";
@@ -654,8 +764,8 @@ async function renamePlaylist() {
             await refreshData();
 
             playlistSelect.value = playlist.id;
-
             document.getElementById("playlistName").value = "";
+
             setStatus("プレイリスト名を変更しました。");
 }
 
@@ -674,7 +784,6 @@ async function deletePlaylist() {
             }
 
             await deleteRecord("playlists", playlist.id);
-
             await refreshData();
 
             setStatus("プレイリストを削除しました。曲ファイルは残っています。");
@@ -697,22 +806,22 @@ async function addLibrarySong() {
             playlist.songIds.push(songId);
 
             await putRecord("playlists", playlist);
-
             renderSongs();
 
-            setStatus("曲をプレイリストに追加しました。");
+            setStatus("曲を追加しました。");
 }
 
 async function removePlaylistSong() {
             const playlist = getCurrentPlaylist();
-            const songId = songList.value;
+            const songId = libraryList.value;
 
-            if (!playlist || !songId) {
-                alert("削除する曲を選択してください。");
+            if (!playlist || !songId ||
+                !playlist.songIds.includes(songId)) {
+                alert("ライブラリから削除する曲を選択してください。");
                 return;
             }
 
-            if (!confirm("この曲をプレイリストから削除しますか？")) {
+            if (!confirm("この曲を現在のプレイリストから削除しますか？")) {
                 return;
             }
 
@@ -737,26 +846,24 @@ async function removePlaylistSong() {
                     "曲を選択してください";
 
                 drawWaveform();
+                resetAB();
             }
 
             renderSongs();
 
-            setStatus("プレイリストから曲を削除しました。音楽ファイルは残っています。");
+            setStatus("現在のプレイリストから曲を削除しました。");
 }
 
 function playSong() {
-            let song = getCurrentSong();
-
-            if (!song) {
+            if (!currentSongId) {
                 const list = getPlaylistSongs();
-                song = list[0];
 
-                if (!song) {
+                if (list.length === 0) {
                     alert("再生する曲がありません。");
                     return;
                 }
 
-                loadSong(song);
+                loadSong(list[0]);
             }
 
             const context = getAudioContext();
@@ -767,7 +874,7 @@ function playSong() {
 
             audio.play().catch(error => {
                 console.error(error);
-                setStatus("再生できませんでした。もう一度再生ボタンを押してください。");
+                setStatus("再生できませんでした。もう一度再生してください。");
             });
 }
 
@@ -785,6 +892,8 @@ function playAdjacent(direction) {
             playSong();
 }
 
+// イベント設定
+
 document.getElementById("fileInput").addEventListener("change", event => {
             addFiles(Array.from(event.target.files));
 });
@@ -796,13 +905,30 @@ document.getElementById("addLibrarySongBtn").addEventListener("click", addLibrar
 document.getElementById("removeSongBtn").addEventListener("click", removePlaylistSong);
 
 playlistSelect.addEventListener("change", () => {
+            const list = getPlaylistSongs();
+
+            if (currentSongId && !list.some(s => s.id === currentSongId)) {
+                audio.pause();
+                audio.removeAttribute("src");
+                audio.load();
+
+                if (currentObjectUrl) {
+                    URL.revokeObjectURL(currentObjectUrl);
+                    currentObjectUrl = null;
+                }
+
+                currentSongId = null;
+                waveformData = null;
+
+                document.getElementById("currentSong").textContent =
+                    "曲を選択してください";
+
+                resetAB();
+                drawWaveform();
+            }
+
             renderSongs();
             setStatus("プレイリストを切り替えました。");
-});
-
-songList.addEventListener("change", () => {
-            const song = songs.find(s => s.id === songList.value);
-            if (song) loadSong(song);
 });
 
 document.getElementById("playBtn").addEventListener("click", playSong);
@@ -881,7 +1007,7 @@ document.getElementById("repeatBtn").addEventListener("click", () => {
             repeatEnabled = !repeatEnabled;
 
             document.getElementById("repeatBtn").textContent =
-                repeatEnabled ? "A-Bリピート ON" : "A-Bリピート OFF";
+                repeatEnabled ? "リピート ON" : "リピート OFF";
 });
 
 document.getElementById("clearABtn").addEventListener("click", () => {
@@ -916,7 +1042,6 @@ audio.addEventListener("loadedmetadata", () => {
 });
 
 audio.addEventListener("ended", () => {
-            // 自動次曲再生はブラウザーの制限で動作しない場合があります。
             playAdjacent(1);
 });
 
@@ -926,7 +1051,8 @@ canvas.addEventListener("click", event => {
             const rect = canvas.getBoundingClientRect();
             const ratio = (event.clientX - rect.left) / rect.width;
 
-            audio.currentTime = Math.max(0, Math.min(1, ratio)) * audio.duration;
+            audio.currentTime =
+                Math.max(0, Math.min(1, ratio)) * audio.duration;
 });
 
 window.addEventListener("resize", drawWaveform);

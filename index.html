@@ -276,10 +276,12 @@
 
         <div class="row">
             <button id="addLibrarySongBtn">選択曲を追加</button>
-            <button id="removeSongBtn">選択曲を削除</button>
+            <button id="removeSongBtn">プレイリストから削除</button>
+            <button id="deleteLibrarySongBtn">ライブラリから削除</button>
         </div>
         <p style="font-size:12px;">
-            「選択曲を削除」は、現在のプレイリストからのみ削除します。
+            「プレイリストから削除」は現在のプレイリストからのみ削除します。
+            「ライブラリから削除」は保存済み音楽ファイル自体を削除し、すべてのプレイリストからも削除します。
         </p>
     </div>
 
@@ -854,6 +856,71 @@ async function removePlaylistSong() {
             setStatus("現在のプレイリストから曲を削除しました。");
 }
 
+async function deleteLibrarySong() {
+            const songId = libraryList.value;
+
+            if (!songId) {
+                alert("ライブラリから削除する曲を選択してください。");
+                return;
+            }
+
+            const song = songs.find(item => item.id === songId);
+            if (!song) {
+                alert("選択した曲が見つかりません。");
+                return;
+            }
+
+            if (!confirm(
+                "「" + song.name + "」を保存済みライブラリから完全に削除しますか？\\n" +
+                "この曲は、登録されているすべてのプレイリストからも削除されます。\\n" +
+                "この操作は取り消せません。"
+            )) {
+                return;
+            }
+
+            try {
+                // 再生中の曲なら、再生を停止して参照を解除する
+                if (currentSongId === songId) {
+                    audio.pause();
+                    audio.removeAttribute("src");
+                    audio.load();
+
+                    if (currentObjectUrl) {
+                        URL.revokeObjectURL(currentObjectUrl);
+                        currentObjectUrl = null;
+                    }
+
+                    currentSongId = null;
+                    waveformData = null;
+
+                    document.getElementById("currentSong").textContent =
+                        "曲を選択してください";
+                    document.getElementById("timeLabel").textContent =
+                        "00:00 / 00:00";
+                    document.getElementById("seekSlider").value = 0;
+
+                    resetAB();
+                    drawWaveform();
+                }
+
+                // すべてのプレイリストから曲IDを取り除く
+                for (const playlist of playlists) {
+                    playlist.songIds = playlist.songIds.filter(id => id !== songId);
+                    await putRecord("playlists", playlist);
+                }
+
+                // IndexedDBに保存された音楽ファイル本体を削除
+                await deleteRecord("songs", songId);
+
+                await refreshData();
+                setStatus("「" + song.name + "」をライブラリから削除しました。");
+            } catch (error) {
+                console.error(error);
+                setStatus("ライブラリからの削除に失敗しました: " + error.message);
+                alert("曲の削除に失敗しました。");
+            }
+}
+
 function playSong() {
             if (!currentSongId) {
                 const list = getPlaylistSongs();
@@ -903,6 +970,7 @@ document.getElementById("renamePlaylistBtn").addEventListener("click", renamePla
 document.getElementById("deletePlaylistBtn").addEventListener("click", deletePlaylist);
 document.getElementById("addLibrarySongBtn").addEventListener("click", addLibrarySong);
 document.getElementById("removeSongBtn").addEventListener("click", removePlaylistSong);
+document.getElementById("deleteLibrarySongBtn").addEventListener("click", deleteLibrarySong);
 
 playlistSelect.addEventListener("change", () => {
             const list = getPlaylistSongs();
